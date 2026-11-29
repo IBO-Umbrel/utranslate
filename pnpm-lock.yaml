@@ -7,22 +7,23 @@ settings:
 importers:
 
   .:
-    dependencies:
-      fs:
-        specifier: 0.0.1-security
-        version: 0.0.1-security
     devDependencies:
       '@types/node':
         specifier: ^25.1.0
         version: 25.1.0
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
 
 packages:
 
   '@types/node@25.1.0':
     resolution: {integrity: sha512-t7frlewr6+cbx+9Ohpl0NOTKXZNV9xHRmNOvql47BFJKcEG1CxtxlPEEe+gR9uhVWM4DwhnvTF110mIL4yP9RA==}
 
-  fs@0.0.1-security:
-    resolution: {integrity: sha512-3XY9e1pP0CVEUCdj5BmfIZxRBTSDycnbqhIOGec9QYtmVH2fbLpj86CFWkrNOkt/Fvty4KZG5lTglL9j/gJ87w==}
+  typescript@6.0.3:
+    resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
+    engines: {node: '>=14.17'}
+    hasBin: true
 
   undici-types@7.16.0:
     resolution: {integrity: sha512-Zz+aZWSj8LE6zoxD+xrjh4VfkIG8Ya6LvYkZqtUQGJPZjYl53ypCaUwWqo7eI0x66KBGeRo+mlBEkMSeSZ38Nw==}
@@ -33,6 +34,6 @@ snapshots:
     dependencies:
       undici-types: 7.16.0
 
-  fs@0.0.1-security: {}
+  typescript@6.0.3: {}
 
   undici-types@7.16.0: {}

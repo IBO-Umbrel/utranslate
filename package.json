@@ -1,28 +1,45 @@
 {
     "name": "utranslate",
-    "version": "1.1.0",
-    "description": "A simple and lightweight Node.js translation utility designed to make translating text between languages easy and programmatic. Built in TypeScript.",
+    "version": "2.0.0",
+    "description": "A lightweight, dependency-free Node.js translation utility with batched text and JSON translation. Built in TypeScript.",
     "main": "./dist/cjs/index.js",
     "module": "./dist/esm/index.js",
     "types": "./dist/esm/index.d.ts",
     "exports": {
         ".": {
-            "import": "./dist/esm/index.js",
-            "require": "./dist/cjs/index.js"
+            "import": {
+                "types": "./dist/esm/index.d.ts",
+                "default": "./dist/esm/index.js"
+            },
+            "require": {
+                "types": "./dist/cjs/index.d.ts",
+                "default": "./dist/cjs/index.js"
+            }
         }
     },
     "repository": {
-        "url": "https://github.com/IBO-Umbrel/utranslate"
+        "type": "git",
+        "url": "git+https://github.com/IBO-Umbrel/utranslate.git"
     },
     "files": [
-        "dist"
+        "dist",
+        "README.md",
+        "LICENSE",
+        "CHANGELOG.md"
     ],
     "license": "MIT",
     "scripts": {
-        "build:esm": "tsc -p tsconfig.esm.json",
-        "build:cjs": "tsc -p tsconfig.cjs.json",
-        "build": "npm run build:esm && npm run build:cjs",
-        "prepublishOnly": "pnpm run build"
+        "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+        "build:esm": "tsc -p tsconfig.esm.json && node -e \"require('fs').writeFileSync('dist/esm/package.json','{\\\"type\\\":\\\"module\\\"}')\"",
+        "build:cjs": "tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\"",
+        "build": "pnpm run clean && pnpm run build:esm && pnpm run build:cjs",
+        "test": "pnpm run build && node --test test/*.test.mjs",
+        "prepublishOnly": "pnpm run test",
+        "preversion": "pnpm run test",
+        "release:patch": "npm version patch -m \"chore(release): v%s\"",
+        "release:minor": "npm version minor -m \"chore(release): v%s\"",
+        "release:major": "npm version major -m \"chore(release): v%s\"",
+        "postversion": "git push --follow-tags"
     },
     "keywords": [
         "translate",
@@ -30,14 +47,27 @@
         "language",
         "translator",
         "nodejs",
-        "typescript"
+        "typescript",
+        "json",
+        "i18n",
+        "localization"
     ],
-    "author": "",
+    "author": "IBO Umbrel",
     "packageManager": "pnpm@10.28.2",
-    "dependencies": {
-        "fs": "0.0.1-security"
-    },
     "devDependencies": {
-        "@types/node": "^25.1.0"
+        "@types/node": "^25.1.0",
+        "typescript": "^6.0.3"
+    },
+    "sideEffects": false,
+    "engines": {
+        "node": ">=18"
+    },
+    "homepage": "https://github.com/IBO-Umbrel/utranslate#readme",
+    "bugs": {
+        "url": "https://github.com/IBO-Umbrel/utranslate/issues"
+    },
+    "publishConfig": {
+        "access": "public",
+        "registry": "https://registry.npmjs.org/"
     }
 }

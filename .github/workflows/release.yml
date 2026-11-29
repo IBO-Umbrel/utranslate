@@ -1,0 +1,196 @@
+name: Release
+
+# Pushing a version tag (e.g. `v2.0.0`) runs the tests, publishes the package to
+# npmjs.com (with provenance) and to GitHub Packages, then creates a GitHub Release.
+#
+# Create the tag with `pnpm run release:patch|minor|major` (bumps package.json,
+# commits, tags and pushes) or manually: `git tag v2.0.0 && git push origin v2.0.0`.
+#
+# npm authentication: either configure npm Trusted Publishing for this repository
+# and the `release.yml` workflow on npmjs.com (no secret needed), or add an
+# `NPM_TOKEN` repository secret (an npm automation / granular access token).
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release (e.g. v2.0.0)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  npm:
+    name: Publish to npmjs.com
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/utranslate/v/${{ steps.meta.outputs.version }}
+    permissions:
+      contents: read
+      id-token: write # npm provenance / trusted publishing
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      - name: Verify tag matches package.json version
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v$VERSION" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match package.json version $VERSION"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "dist_tag=next" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm run build
+
+      - name: Update npm (trusted publishing needs npm >= 11.5)
+        run: npm install -g npm@latest
+
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=${{ steps.meta.outputs.version }}
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "::notice::$NAME@$VERSION is already on npm, skipping publish"
+            exit 0
+          fi
+          npm publish --provenance --access public --tag ${{ steps.meta.outputs.dist_tag }} --ignore-scripts
+
+  github-packages:
+    name: Publish to GitHub Packages
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://npm.pkg.github.com
+          scope: "@${{ github.repository_owner }}"
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm run build
+
+      # GitHub Packages only accepts packages scoped to the repository owner.
+      - name: Scope package name
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          npm pkg set "name=@$OWNER/utranslate"
+          npm pkg set "publishConfig.registry=https://npm.pkg.github.com"
+
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_ARG=latest
+          if [ "${{ needs.npm.outputs.prerelease }}" = "true" ]; then TAG_ARG=next; fi
+          npm publish --tag "$TAG_ARG" --ignore-scripts || echo "::warning::GitHub Packages publish failed (version may already exist)"
+
+  github-release:
+    name: Create GitHub Release
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm run build
+
+      - name: Pack tarball
+        run: npm pack --ignore-scripts
+
+      - name: Extract changelog section
+        run: |
+          VERSION=${{ needs.npm.outputs.version }}
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 || index($0, "## " v) == 1 { found=1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md || true
+          {
+            echo ""
+            echo "**npm:** https://www.npmjs.com/package/utranslate/v/$VERSION"
+            echo ""
+            echo '```bash'
+            echo "npm install utranslate@$VERSION"
+            echo '```'
+          } >> release-notes.md
+
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FLAGS=""
+          if [ "${{ needs.npm.outputs.prerelease }}" = "true" ]; then FLAGS="--prerelease"; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" utranslate-*.tgz --clobber
+          else
+            gh release create "$TAG" utranslate-*.tgz \
+              --title "$TAG" \
+              --notes-file release-notes.md \
+              --generate-notes \
+              --verify-tag $FLAGS
+          fi
